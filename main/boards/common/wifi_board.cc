@@ -10,6 +10,8 @@
 #include <freertos/task.h>
 #include <esp_network.h>
 #include <esp_log.h>
+#include <esp_wifi.h>
+#include <esp_event.h>
 #include <utility>
 
 #include <font_awesome.h>
@@ -22,6 +24,16 @@
 #endif
 
 static const char *TAG = "WifiBoard";
+
+// Some ESP32-C3 SuperMini boards cannot be seen / connected to at the default
+// TX power. Lower it to 8.5 dBm (value is in 0.25 dBm steps: 34 * 0.25 = 8.5)
+// as soon as the Wi-Fi driver starts, for both the config hotspot (AP) and station.
+static void LowerWifiTxPowerHandler(void* arg, esp_event_base_t base, int32_t event_id, void* data) {
+    if (event_id == WIFI_EVENT_AP_START || event_id == WIFI_EVENT_STA_START) {
+        esp_err_t err = esp_wifi_set_max_tx_power(34);
+        ESP_LOGI(TAG, "Set Wi-Fi max TX power to 8.5 dBm: %s", esp_err_to_name(err));
+    }
+}
 
 // Connection timeout in seconds
 static constexpr int CONNECT_TIMEOUT_SEC = 60;
@@ -57,6 +69,9 @@ void WifiBoard::StartNetwork() {
     config.ssid_prefix = "Xiaozhi";
     config.language = Lang::CODE;
     wifi_manager.Initialize(config);
+
+    // Lower TX power whenever the Wi-Fi driver (AP or STA) starts
+    esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &LowerWifiTxPowerHandler, nullptr);
 
     // Set unified event callback - forward to NetworkEvent with SSID data
     wifi_manager.SetEventCallback([this, &wifi_manager](WifiEvent event) {
